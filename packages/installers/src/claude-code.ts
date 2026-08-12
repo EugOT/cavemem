@@ -28,12 +28,12 @@ const HOOK_NAMES: Array<[string, string]> = [
   ['SessionEnd', 'session-end'],
 ];
 
-function settingsFile(): string {
-  return join(homedir(), '.claude', 'settings.json');
+function settingsFile(ctx: InstallContext): string {
+  return join(ctx.ideConfigDir, '.claude', 'settings.json');
 }
 
-function mcpFile(): string {
-  return join(homedir(), '.claude.json');
+function mcpFile(ctx: InstallContext): string {
+  return join(ctx.ideConfigDir, '.claude.json');
 }
 
 function isCavememHookEntry(entry: ClaudeHookEntry, hookId: string): boolean {
@@ -43,13 +43,14 @@ function isCavememHookEntry(entry: ClaudeHookEntry, hookId: string): boolean {
 export const claudeCode: Installer = {
   id: 'claude-code',
   label: 'Claude Code',
-  async detect(_ctx: InstallContext): Promise<boolean> {
-    return existsSync(join(homedir(), '.claude'));
+  capture: 'full',
+  async detect(ctx: InstallContext): Promise<boolean> {
+    return existsSync(join(ctx.ideConfigDir, '.claude'));
   },
   async install(ctx: InstallContext): Promise<string[]> {
     const messages: string[] = [];
-    const settingsPath = settingsFile();
-    const mcpPath = mcpFile();
+    const settingsPath = settingsFile(ctx);
+    const mcpPath = mcpFile(ctx);
     // Hook commands are shell strings, so nodeBin + cliPath must be quoted —
     // Windows npm installs land under paths like C:\Users\...\AppData that
     // may contain spaces. Both cmd.exe and sh treat "..." as one argv token.
@@ -70,6 +71,16 @@ export const claudeCode: Installer = {
       others.push({
         hooks: [
           {
+            // #57: Claude Code's newer hooks docs mention an `args` exec-form
+            // (no shell at all) and a `shell` field to force powershell, but
+            // we stay on this plain command string — it has no shell
+            // metacharacters, so it tokenizes identically whether Claude
+            // Code runs it through sh or falls back to powershell, and we
+            // can't verify the newer fields against every installed Claude
+            // Code version. If an unsupported field is silently ignored on
+            // an older build, we'd rather that be a no-op than a hook that
+            // stops firing. See #56's `checkWindowsSh` for the actual
+            // failure mode this leaves on the table (`sh` missing).
             type: 'command',
             command: `${nodeBin} ${cliPath} hook run ${hookId} --ide claude-code`,
           },
@@ -109,10 +120,10 @@ export const claudeCode: Installer = {
 
     return messages;
   },
-  async uninstall(_ctx: InstallContext): Promise<string[]> {
+  async uninstall(ctx: InstallContext): Promise<string[]> {
     const messages: string[] = [];
-    const settingsPath = settingsFile();
-    const mcpPath = mcpFile();
+    const settingsPath = settingsFile(ctx);
+    const mcpPath = mcpFile(ctx);
 
     if (existsSync(settingsPath)) {
       const settings = readJson<ClaudeSettings>(settingsPath, {});
